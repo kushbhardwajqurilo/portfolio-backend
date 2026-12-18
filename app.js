@@ -14,6 +14,7 @@ const allowedOrigins = [
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
+  res.vary("Origin");
   if (allowedOrigins.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
@@ -30,7 +31,7 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use("/visitor", router);
-app.use("/api/chatbot", require("./src/chatbot/routes"));
+app.use("/api/chatbot", (req,res,next)=>{res.set("Cache-Control","no-store");next();}, require("./src/chatbot/routes"));
 
 // simple browser UI
 app.get("/", (req, res) => {
@@ -41,3 +42,4 @@ app.get("/", (req, res) => {
 });
 
 module.exports = app;
+
