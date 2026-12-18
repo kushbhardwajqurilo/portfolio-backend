@@ -1,27 +1,16 @@
-require("dotenv").config({});
+require("dotenv").config();
 const mongoose = require("mongoose");
-
-let isConnected = false; // Global connection state
-
-async function connectDB() {
-  if (isConnected) {
-    console.log("⚡ Using existing MongoDB connection");
-    return;
-  }
-
-  try {
-    const conn = await mongoose.connect(process.env.DB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-      serverSelectionTimeoutMS: 10000, // 10s timeout
-    });
-
-    isConnected = conn.connections[0].readyState === 1;
-    console.log(`DataBase Connected`);
-  } catch (err) {
-    console.error("DataBase connection error:", err.message);
-    process.exit(1); // stop app if DB fails in production
-  }
+const dns = require("node:dns");
+let pending;
+async function connectDB(){
+  if(mongoose.connection.readyState===1)return;
+  if(!pending)pending=(async()=>{
+    if(process.env.MONGODB_DNS_SERVERS?.trim()){
+      dns.setServers(process.env.MONGODB_DNS_SERVERS.split(",").map(s=>s.trim()).filter(Boolean));
+    }
+    await mongoose.connect(process.env.DB_URI,{serverSelectionTimeoutMS:10000});
+    console.log("Database connected");
+  })();
+  try{await pending;}catch(err){console.error("Database connection failed:",err.name);throw new Error("Database connection failed");}finally{pending=undefined;}
 }
-
-module.exports = connectDB;
+module.exports=connectDB;

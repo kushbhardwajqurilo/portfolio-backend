@@ -2,34 +2,36 @@ const express = require("express");
 const router = require("./src/router");
 
 const app = express();
+app.disable("x-powered-by");
+// Only configure this behind a verified reverse-proxy topology.
+const proxyHops=process.env.CHATBOT_TRUST_PROXY_HOPS;
+if (/^[1-9][0-9]?$/.test(proxyHops||"")) app.set("trust proxy",Number(proxyHops));
 
-const allowedOrigins = [
+const allowedOrigins = new Set([
   "https://my-portfolio-two-gamma-22.vercel.app",
-  "https://4frnn03l-5173.inc1.devtunnels.ms",
-  "http://localhost:5173",
-  "http://localhost:5173/",
   "https://iamkush.in",
   "https://www.iamkush.in",
-];
+  ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173", "http://127.0.0.1:5173"]),
+  ...(process.env.PORTFOLIO_ALLOWED_ORIGINS || "").split(",").map(s=>s.trim()).filter(Boolean),
+]);
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (allowedOrigins.includes(origin)) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-  }
+  res.vary("Origin");
+  res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Cache-Control":"no-store"});
+  if (origin && !allowedOrigins.has(origin)) return res.status(403).json({success:false,message:"Origin not allowed"});
+  if (origin) res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS,PUT,DELETE");
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Requested-With",
-  );
-  res.setHeader("Access-Control-Allow-Credentials", "true");
-  if (req.method === "OPTIONS") return res.status(200).end();
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  if (req.method === "OPTIONS") return res.status(204).end();
   next();
 });
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({limit:"32kb"}));
+app.use(express.urlencoded({extended:false,limit:"32kb",parameterLimit:20}));
 app.use("/visitor", router);
+app.use("/api/chatbot/admin", require("./src/chatbot/admin"));
+app.use("/api/chatbot", (req,res,next)=>{res.set("Cache-Control","no-store");next();}, require("./src/chatbot/routes"));
 
 // simple browser UI
 app.get("/", (req, res) => {
@@ -39,4 +41,10 @@ app.get("/", (req, res) => {
             </body></html>`);
 });
 
+app.use((err, req, res, next)=>{
+  if(res.headersSent)return next(err);
+  const status=err.status===413?413:err.status===400?400:500;
+  res.status(status).json({success:false,message:status===413?"Request too large":status===400?"Invalid request":"Request failed"});
+});
 module.exports = app;
+
