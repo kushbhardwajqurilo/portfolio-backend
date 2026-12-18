@@ -27,6 +27,12 @@ app.use((req, res, next) => {
   next();
 });
 
+app.use(async (req,res,next)=>{
+  if(!req.app.locals.ensureDatabase)return next();
+  try{await req.app.locals.ensureDatabase();next();}
+  catch{return res.status(503).json({success:false,message:"Database temporarily unavailable"});}
+});
+
 app.use(express.json({limit:"32kb"}));
 app.use(express.urlencoded({extended:false,limit:"32kb",parameterLimit:20}));
 app.use("/visitor", router);

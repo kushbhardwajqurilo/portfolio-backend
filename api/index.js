@@ -2,12 +2,7 @@ require("dotenv").config();
 const app = require("../app");
 const connectDB = require("../src/db");
 
-let connected = false;
-
-module.exports = async (req, res) => {
-  if (!connected) {
-    await connectDB(); // connect once per cold start
-    connected = true;
-  }
-  return app(req, res); // delegate to Express
-};
+// Delegate DB readiness to Express so CORS and safe errors apply to failed
+// connections as well. connectDB deduplicates concurrent cold starts.
+app.locals.ensureDatabase=connectDB;
+module.exports=app;
