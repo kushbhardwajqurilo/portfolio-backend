@@ -30,6 +30,7 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use("/visitor", router);
+app.use("/api/chatbot", require("./src/chatbot/routes"));
 
 // simple browser UI
 app.get("/", (req, res) => {

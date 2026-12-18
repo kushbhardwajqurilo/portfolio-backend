@@ -1,0 +1,6 @@
+# Gemini chatbot starter
+Requires Node.js 22+, existing MongoDB connection and GEMINI_API_KEY. Set GEMINI_MODEL to a model available in your project. Uses Gemini REST directly to avoid adding SDK dependencies or changing the lockfile.
+Run npm ci and npm start. Set the same environment variables on Vercel before deployment.
+POST /api/chatbot/session returns data.sessionToken. Use Authorization: Bearer TOKEN for POST /api/chatbot/message with {"message":"What are your skills?"}, GET /api/chatbot/history and DELETE /api/chatbot/session. GET /api/chatbot/health does not call Gemini.
+Session tokens are hashed; sessions expire after 30 minutes. MongoDB-backed global daily and session hourly quotas and a session creation quota apply across instances. Ensure TTL indexes are created. Review quota values before public launch; global quota can be exhausted by abuse. Add CAPTCHA or trusted IP throttling if needed. Existing CORS configuration remains unchanged; add the actual frontend origin if necessary.
+Run node --test tests/chatbot.test.js. Live Gemini and MongoDB tests are required before merging. This starter does not implement lead capture, streaming, Redis or admin analytics. No automatic deployment.
