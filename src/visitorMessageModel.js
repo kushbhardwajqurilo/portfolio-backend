@@ -13,7 +13,7 @@ const visitoreMessageSchema = new mongoose.Schema({
     type: String,
     required: [true, "Message Required"],
   },
-});
+}, { timestamps: true });
 
 const vistoreRecordSchema = new mongoose.Schema({
   ip: { type: String, unique: true, required: true }, // 🔥 unique IP
@@ -27,3 +27,4 @@ const visitorRecorModel = mongoose.model("VisitorRecord", vistoreRecordSchema);
 const vistorModel = mongoose.model("visitorMessage", visitoreMessageSchema);
 
 module.exports = { vistorModel, visitorRecorModel };
+

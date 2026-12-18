@@ -5,6 +5,8 @@ const {AdminSession,Quota,Lead}=require("../src/chatbot/model");
 const {verifyPassword,hashToken}=require("../src/chatbot/admin-auth");
 const {notifyLead}=require("../src/chatbot/notify");
 const router=require("../src/chatbot/admin");
+const {vistorModel}=require("../src/visitorMessageModel");
+const {Types}=require("mongoose");
 const password="test-only-long-passphrase";
 const salt=randomBytes(16),stored=salt.toString("hex")+":"+scryptSync(password,salt,64).toString("hex");
 test("password validation and timing-safe hash compare",async()=>{
@@ -12,7 +14,7 @@ test("password validation and timing-safe hash compare",async()=>{
  assert.equal(await verifyPassword("incorrect-long-password",stored),false);
  assert.equal(await verifyPassword(password,"invalid"),false);
 });
-test("admin login, bearer authorization, filter rejection and logout",async(t)=>{
+test("admin login, bearer authorization, visitor messages, filter rejection and logout",async(t)=>{
  process.env.CHATBOT_ADMIN_PASSWORD_HASH=stored;
  t.after(()=>delete process.env.CHATBOT_ADMIN_PASSWORD_HASH);
  let saved=null;
@@ -30,6 +32,27 @@ test("admin login, bearer authorization, filter rejection and logout",async(t)=>
  const {data:{token}}=await res.json(); assert.equal(saved.tokenHash,hashToken(token));assert.notEqual(saved.tokenHash,token);
  const headers={Authorization:"Bearer "+token};
  assert.equal((await fetch(url+"/leads?status=invalid",{headers})).status,400);
+ assert.equal((await fetch(url+"/visitor-messages")).status,401);
+ const id=new Types.ObjectId("6764b6a00000000000000001"),legacy={_id:id,name:"Visitor",email:"visitor@example.com",subject:"Hello"};
+ const current={...legacy,_id:new Types.ObjectId(),createdAt:new Date("2026-12-18T00:00:00Z")};
+ const full={...legacy,message:"Contact form message"};
+ let query={};
+ t.mock.method(vistorModel,"find",()=>({select(fields){query.fields=fields;return this;},sort(sort){query.sort=sort;return this;},skip(skip){query.skip=skip;return this;},limit(limit){query.limit=limit;return this;},async lean(){return [current,legacy];}}));
+ t.mock.method(vistorModel,"countDocuments",async()=>22);
+ t.mock.method(vistorModel,"findById",value=>({select(fields){assert.match(fields,/message/);return this;},async lean(){return value===id.toString()?full:null;}}));
+ assert.equal((await fetch(url+"/visitor-messages/"+id)).status,401);
+ const listRes=await fetch(url+"/visitor-messages?page=2&limit=10",{headers});
+ assert.equal(listRes.status,200);assert.equal(listRes.headers.get("cache-control"),"no-store");
+ const {data:list}=await listRes.json();
+ assert.equal(list.total,22);assert.equal(list.page,2);assert.equal(list.limit,10);
+ assert.deepEqual(query,{fields:"_id name email subject createdAt",sort:{_id:-1},skip:10,limit:10});
+ assert.equal(list.items[0].createdAt,current.createdAt.toISOString());
+ assert.equal(list.items[1].createdAt,id.getTimestamp().toISOString());
+ assert.equal(list.items[1].message,undefined);
+ const detailRes=await fetch(url+"/visitor-messages/"+id,{headers});
+ assert.equal(detailRes.status,200);assert.equal((await detailRes.json()).data.message,full.message);
+ assert.equal((await fetch(url+"/visitor-messages/invalid",{headers})).status,400);
+ assert.equal((await fetch(url+"/visitor-messages/"+new Types.ObjectId(),{headers})).status,404);
  assert.equal((await fetch(url+"/logout",{method:"POST",headers})).status,200);
  assert.equal((await fetch(url+"/leads",{headers})).status,401);
 });

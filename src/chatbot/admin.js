@@ -1,5 +1,6 @@
 const router=require("express").Router();
 const {AdminSession,Lead,Session,Quota}=require("./model");
+const {vistorModel}=require("../visitorMessageModel");
 const {quota,ipKey}=require("./quota");
 const {verifyPassword,validHash,hashToken,createAdminToken}=require("./admin-auth");
 const fail=(res,status,message)=>res.status(status).json({success:false,message});
@@ -45,6 +46,25 @@ router.get("/leads",async(req,res)=>{
   const filter={...(status?{status}:{}),...(type?{"details.type":type}:{})};
   const [items,total]=await Promise.all([Lead.find(filter).select("_id details status consentAt createdAt updatedAt notificationStatus").sort({createdAt:-1,_id:1}).skip((page-1)*limit).limit(limit).lean(),Lead.countDocuments(filter)]);
   ok(res,{items,total,page,limit});
+});
+// Use the existing contact form collection; legacy records have no timestamps.
+function visitorMessageDate(item){
+  return item.createdAt||item._id?.getTimestamp?.()||null;
+}
+router.get("/visitor-messages",async(req,res)=>{
+  const page=Math.min(10000,Math.max(1,parseInt(req.query.page,10)||1));
+  const limit=Math.min(50,Math.max(1,parseInt(req.query.limit,10)||10));
+  const [items,total]=await Promise.all([
+    vistorModel.find({}).select("_id name email subject createdAt").sort({_id:-1}).skip((page-1)*limit).limit(limit).lean(),
+    vistorModel.countDocuments({})
+  ]);
+  ok(res,{items:items.map(item=>({...item,createdAt:visitorMessageDate(item)})),total,page,limit});
+});
+router.get("/visitor-messages/:id",async(req,res)=>{
+  if(!/^[a-f0-9]{24}$/i.test(req.params.id))return fail(res,400,"Invalid message ID");
+  const item=await vistorModel.findById(req.params.id).select("_id name email subject message createdAt").lean();
+  if(!item)return fail(res,404,"Visitor message not found");
+  ok(res,{...item,createdAt:visitorMessageDate(item)});
 });
 router.put("/leads/:id/status",async(req,res)=>{
   if(!/^[a-f0-9-]{36}$/i.test(req.params.id)||!statuses.includes(req.body?.status))return fail(res,400,"Invalid lead or status");
