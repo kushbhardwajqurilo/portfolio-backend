@@ -4,59 +4,19 @@ const { quota, ipKey } = require("./chatbot/quota");
 const { visitorRecorModel, vistorModel } = require("./visitorMessageModel");
 exports.trackVisitor = async (req, res) => {
   try {
-    console.log("📡 Tracking visitor...");
-
-    // Get visitor IP safely
-    const ip =
-      (req.headers["x-forwarded-for"] || "").split(",")[0].trim() ||
-      req.socket.remoteAddress;
-
-    if (!ip) {
-      return res.status(400).json({ success: false, message: "IP not found" });
+    // Trust only Express's configured proxy topology. Do not persist raw IPs
+    // or send them to a third-party geolocation service.
+    const ip = ipKey(req);
+    if (!ip) return res.status(200).json({ success: true, message: "Visitor tracking disabled" });
+    if (!await quota("tracking:global", 500, 3600000)) {
+      return res.status(429).json({ success: false, message: "Try again later" });
     }
-
-    // Check if visitor already exists
-    const existingVisitor = await visitorRecorModel.findOne({ ip });
-    if (existingVisitor) {
-      console.log("⚠️ Visitor already tracked:", ip);
-      return res.status(200).json({
-        success: true,
-        message: "Visitor already tracked",
-        data: existingVisitor,
-      });
-    }
-
-    // Get location from IP
-    let location = {};
-    try {
-      const response = await axios.get(`http://ip-api.com/json/${ip}`);
-
-      location = {
-        country: response.data.country || "Unknown",
-        region: response.data.regionName || "Unknown",
-        city: response.data.city || "Unknown",
-      };
-    } catch (err) {
-      console.log("🌍 Could not get location", err.message);
-      location = { country: "Unknown", region: "Unknown", city: "Unknown" };
-    }
-
-    // Save new visitor
-    const visitor = await visitorRecorModel.create({
-      ip,
-      ...location,
-    });
-
-    console.log("✅ New visitor added:", ip, location);
-
-    return res.status(200).json({
-      success: true,
-      message: "Visitor tracked successfully",
-      data: visitor,
-    });
+    await visitorRecorModel.updateOne({ ip }, { $setOnInsert: { ip } }, { upsert: true });
+    return res.status(200).json({ success: true, message: "Visitor tracked successfully" });
   } catch (error) {
-    console.error("❌ Visitor tracking error:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    if (error?.code === 11000) return res.status(200).json({ success: true, message: "Visitor tracked successfully" });
+    console.error("[portfolio] visitor tracking failed");
+    return res.status(500).json({ success: false, message: "Visitor tracking unavailable" });
   }
 };
 exports.vistorMessage = async (req, res) => {
