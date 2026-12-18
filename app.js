@@ -2,6 +2,9 @@ const express = require("express");
 const router = require("./src/router");
 
 const app = express();
+// Only configure this behind a verified reverse-proxy topology.
+const proxyHops=process.env.CHATBOT_TRUST_PROXY_HOPS;
+if (/^[1-9][0-9]?$/.test(proxyHops||"")) app.set("trust proxy",Number(proxyHops));
 
 const allowedOrigins = [
   "https://my-portfolio-two-gamma-22.vercel.app",
@@ -31,6 +34,7 @@ app.use((req, res, next) => {
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use("/visitor", router);
+app.use("/api/chatbot/admin", require("./src/chatbot/admin"));
 app.use("/api/chatbot", (req,res,next)=>{res.set("Cache-Control","no-store");next();}, require("./src/chatbot/routes"));
 
 // simple browser UI

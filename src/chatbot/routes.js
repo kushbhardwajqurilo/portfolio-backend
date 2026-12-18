@@ -2,18 +2,12 @@ const router=require("express").Router();
 const {randomBytes,createHash}=require("node:crypto");
 const {Session,Quota,Lead}=require("./model");
 const {generateTurn}=require("./service");
+const {notifyLead}=require("./notify");
 const {consentMatches,validateLead}=require("./lead");
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const fail=(res,status,message)=>res.status(status).json({success:false,message});
 const expiry=()=>new Date(Date.now()+1800000);
-async function quota(key,max,windowMs){
-  const bucket=Math.floor(Date.now()/windowMs);
-  const id=key+":"+bucket;
-  try{
-    const row=await Quota.findOneAndUpdate({_id:id,count:{$lt:max}},{$inc:{count:1},$setOnInsert:{expiresAt:new Date((bucket+2)*windowMs)}},{upsert:true,new:true});
-    return Boolean(row);
-  }catch(e){if(e.code===11000)return false;throw e;}
-}
+const {quota,ipKey}=require("./quota");
 async function auth(req,res,next){
   const match=/^Bearer ([a-f0-9]{64})$/.exec(req.get("authorization")||"");
   if(!match)return fail(res,401,"Session token required");
@@ -23,6 +17,8 @@ async function auth(req,res,next){
 }
 router.get("/health",(req,res)=>res.json({success:true,aiConfigured:Boolean(process.env.GEMINI_API_KEY)}));
 router.post("/session",async(req,res)=>{
+  const ip=ipKey(req);
+  if(ip&&!await quota("ip:sessions:"+ip,10,3600000))return fail(res,429,"Try again later");
   if(!await quota("sessions",100,3600000))return fail(res,429,"Try again later");
   const token=randomBytes(32).toString("hex");
   const session=await Session.create({tokenHash:hash(token),expiresAt:expiry()});
@@ -47,6 +43,8 @@ async function messageHandler(req,res,stream){
   const closed=()=>{if(!res.writableEnded)abort.abort();};
   res.on("close",closed);
   try{
+    const ip=ipKey(req);
+    if(ip&&!await quota("ip:messages:"+ip,30,3600000))return fail(res,429,"Chat usage limit reached");
     if(!await quota("session:"+id,15,3600000))return fail(res,429,"Chat usage limit reached");
     const history=[...session.history.slice(-12).map(m=>({role:m.role,text:m.text})),{role:"user",text:message.trim()}];
     if(stream){
@@ -91,6 +89,7 @@ router.post("/lead/confirm",auth,async(req,res)=>{
     const lead=await Lead.findOneAndUpdate({_id:draftId,sessionId:id},{$setOnInsert:{
       details,sessionId:id,consentAt:new Date(),status:"new",expiresAt:new Date(Date.now()+90*86400000)
     }},{upsert:true,new:true});
+    await notifyLead(lead.id);
     res.status(200).json({success:true,data:{leadId:lead.id,status:lead.status}});
   }finally{await unlock(id,lock);}
 });
