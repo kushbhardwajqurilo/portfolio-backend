@@ -13,6 +13,8 @@ const visitoreMessageSchema = new mongoose.Schema({
     type: String,
     required: [true, "Message Required"],
   },
+  notificationStatus: { type: String, enum: ["pending", "sent", "failed"] },
+  notificationAttemptedAt: Date,
 }, { timestamps: true });
 
 const vistoreRecordSchema = new mongoose.Schema({

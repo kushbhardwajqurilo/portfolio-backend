@@ -1,5 +1,6 @@
 const { sendEmailFromBravo } = require("./brevo.config");
-const SentMail = require("./mailConfig");
+const { notifyVisitorMessage } = require("./chatbot/notify");
+const { quota, ipKey } = require("./chatbot/quota");
 const { visitorRecorModel, vistorModel } = require("./visitorMessageModel");
 exports.trackVisitor = async (req, res) => {
   try {
@@ -60,40 +61,36 @@ exports.trackVisitor = async (req, res) => {
 };
 exports.vistorMessage = async (req, res) => {
   try {
-    const validation = {
-      name: "",
-      email: "",
-      subject: "",
-      message: "",
-    };
-    Object.keys(validation).forEach((val) => {
-      if (req.body[val].toString().trim().length === 0 || !req.body[val]) {
-        return res
-          .status(400)
-          .json({ success: false, message: `${val} Required` });
+    const limits = { name: 120, email: 254, subject: 200, message: 5000 };
+    const details = {};
+    for (const [field, max] of Object.entries(limits)) {
+      const value = req.body?.[field];
+      if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+        return res.status(400).json({ success: false, message: `Invalid ${field}` });
       }
-    });
-    const { name, email, subject, message } = req.body;
-    const visitMessage = await vistorModel.create({
-      name,
-      email,
-      subject,
-      message,
-    });
-    if (!visitMessage) {
-      return res.status(400).json({
-        success: false,
-        message: "Faild to send message",
-      });
+      details[field] = value.trim();
     }
-    const sentMessageToClient = await sendEmailFromBravo(name, email);
-    console.log("sent mail ->", sentMessageToClient);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email)) {
+      return res.status(400).json({ success: false, message: "Invalid email" });
+    }
+    // This public endpoint can trigger two emails. Limit abuse before saving.
+    const ip = ipKey(req);
+    if ((ip && !await quota("contact:ip:" + ip, 5, 900000)) ||
+        !await quota("contact:global", 50, 3600000)) {
+      return res.status(429).json({ success: false, message: "Too many messages. Try again later." });
+    }
+    const visitMessage = await vistorModel.create(details);
+    // Only after successful persistence; independent best-effort email attempts.
+    await Promise.all([
+      notifyVisitorMessage(visitMessage._id),
+      sendEmailFromBravo(details.name, details.email),
+    ]);
     return res.status(200).json({
       success: true,
       message: "Message sent successfully! I'll get back to you soon.",
     });
-  } catch (error) {
-    console.log("err", error);
-    return res.status(500).json({ success: false, message: error });
+  } catch {
+    console.error("[portfolio] contact message request failed");
+    return res.status(500).json({ success: false, message: "Unable to save message. Please try again." });
   }
 };

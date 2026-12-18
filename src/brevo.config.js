@@ -1,44 +1,20 @@
-// config/mail.config.mjs
-
-const SibApiV3Sdk = require("sib-api-v3-sdk");
-const dotenv = require("dotenv");
-
-dotenv.config();
-// console.log("ENV Mail", process.env.EMAIL);
-//  Setup Brevo client
-const client = SibApiV3Sdk.ApiClient.instance;
-client.authentications["api-key"].apiKey = process.env.BREVO_API_KEY;
-
-// kush testing for volunteer template
-// const client = SibApiV3Sdk.ApiClient.instance;
-// client.authentications["api-key"].apiKey = process.env.KUSH_BRAVO_KEY;
-
-const tranEmailApi = new SibApiV3Sdk.TransactionalEmailsApi();
-
-//  MAIN FUNCTION
-exports.sendEmailFromBravo = async (name, email) => {
-  // console.log("emails", email);
-  // console.log("emails data", data);
-
-  try {
-    const res = await tranEmailApi.sendTransacEmail({
-      sender: {
-        email: `${process.env.BREVO_MAIL}`,
-        name: "Kush Bhardwaj",
-      },
-
-      to: [{ email }],
-
-      templateId: 1,
-      params: {
-        FIRSTNAME: name,
-        year: new Date().getFullYear(),
-      },
+// Shared transactional email transport. No provider response or visitor data in logs.
+async function sendBrevoEmail(payload,request=globalThis.fetch){
+  const key=process.env.BREVO_API_KEY, sender=process.env.BREVO_MAIL;
+  if(!key||!sender)return false;
+  try{
+    const response=await request("https://api.brevo.com/v3/smtp/email",{
+      method:"POST",
+      headers:{"api-key":key,"Content-Type":"application/json"},
+      signal:AbortSignal.timeout(5000),
+      body:JSON.stringify({...payload,sender:{email:sender,name:"Kush Bhardwaj"}})
     });
+    return response.ok;
+  }catch{return false;}
+}
 
-    console.log("✅ Email sent:", res);
-    return res;
-  } catch (err) {
-    console.error("❌ Email error:", err.response?.body || err);
-  }
-};
+// Preserve the existing contact-form acknowledgement template.
+async function sendEmailFromBravo(name,email,request=globalThis.fetch){
+  return sendBrevoEmail({to:[{email}],templateId:1,params:{FIRSTNAME:name,year:new Date().getFullYear()}},request);
+}
+module.exports={sendBrevoEmail,sendEmailFromBravo};
